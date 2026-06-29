@@ -1,8 +1,8 @@
 /**
  * Shared client-facing type for an APK record.
  *
- * Mirrors the Prisma `Apk` model but adds an optional `downloadUrl` that the
- * API layer attaches (a Supabase signed URL, or null when using local storage).
+ * Maps from the snake_case Supabase row to a camelCase shape used by
+ * React components.
  */
 export interface Apk {
   id: string;
@@ -15,12 +15,11 @@ export interface Apk {
   mimeType: string;
   createdAt: string;
   updatedAt: string;
-  /** Supabase signed URL when available, otherwise null (use /api/.../download). */
+  /** Supabase signed URL for direct download. */
   downloadUrl: string | null;
 }
 
 /** Shape returned by `GET /api/apks`. */
 export interface ApkListResponse {
   apks: Apk[];
-  supabase: boolean;
 }

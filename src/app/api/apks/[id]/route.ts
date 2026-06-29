@@ -1,21 +1,22 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { getApkById, deleteApk } from "@/lib/db";
 import { storage } from "@/lib/storage";
+import { rowToApk } from "@/lib/mappers";
 
 /**
  * GET /api/apks/[id]
- * Returns a single APK record (handy for refresh-after-delete flows).
+ * Returns a single APK record.
  */
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const apk = await db.apk.findUnique({ where: { id } });
-  if (!apk) {
+  const row = await getApkById(id);
+  if (!row) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-  return NextResponse.json({ apk });
+  return NextResponse.json({ apk: rowToApk(row) });
 }
 
 /**
@@ -27,20 +28,19 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const apk = await db.apk.findUnique({ where: { id } });
-  if (!apk) {
+  const row = await getApkById(id);
+  if (!row) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  // Delete the file first; if that fails we still remove the row so the UI
-  // doesn't show a ghost entry, but we surface the storage error.
+  // Delete the file first; if that fails we still remove the row.
   try {
-    await storage.remove(apk.storagePath);
+    await storage.remove(row.storage_path);
   } catch (err) {
     console.error("[DELETE /api/apks/:id] storage remove failed", err);
   }
 
-  await db.apk.delete({ where: { id } });
+  await deleteApk(id);
 
   return NextResponse.json({ ok: true });
 }

@@ -86,67 +86,103 @@ export function UploadForm({ initialApks }: UploadFormProps) {
       return;
     }
 
-    const form = new FormData();
-    form.append("file", file);
-    form.append("title", title.trim());
-    form.append("version", version.trim());
-    form.append("description", description);
-
     setUploading(true);
     setProgress(0);
 
-    // XHR gives us real upload progress, which fetch can't do natively.
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/apks");
-
-    xhr.upload.addEventListener("progress", (ev) => {
-      if (ev.lengthComputable) {
-        setProgress(Math.round((ev.loaded / ev.total) * 100));
-      }
-    });
-
-    xhr.addEventListener("load", () => {
-      setUploading(false);
-      if (xhr.status >= 200 && xhr.status < 300) {
-        let savedVersion = version.trim();
-        try {
-          const data = JSON.parse(xhr.responseText);
-          savedVersion = data?.apk?.version ?? savedVersion;
-        } catch {
-          /* ignore */
-        }
-        toast.success(`Uploaded ${savedVersion} successfully`, {
-          description: "It's now the latest build on the homepage.",
-        });
-        resetForm();
-        refreshList();
-        // Revalidate the homepage so the new build shows up there too.
-        router.refresh();
-      } else {
-        let msg = "Upload failed. Please try again.";
-        try {
-          const data = JSON.parse(xhr.responseText);
-          if (data?.error) msg = data.error;
-        } catch {
-          /* ignore */
-        }
-        toast.error("Upload failed", { description: msg });
-      }
-    });
-
-    xhr.addEventListener("error", () => {
-      setUploading(false);
-      toast.error("Network error", {
-        description: "Couldn't reach the server. Please retry.",
+    try {
+      // 1. Get signed upload URL from Next.js server
+      const urlRes = await fetch("/api/apks/upload-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name }),
       });
-    });
 
-    xhr.addEventListener("abort", () => {
+      if (!urlRes.ok) {
+        const errData = await urlRes.json().catch(() => ({}));
+        throw new Error(errData?.error || "Failed to generate upload URL");
+      }
+
+      const { uploadUrl, storagePath } = await urlRes.json();
+
+      // 2. Upload file directly to Supabase Storage (shows real progress)
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", uploadUrl);
+      xhr.setRequestHeader(
+        "Content-Type",
+        file.type || "application/vnd.android.package-archive"
+      );
+
+      xhr.upload.addEventListener("progress", (ev) => {
+        if (ev.lengthComputable) {
+          setProgress(Math.round((ev.loaded / ev.total) * 100));
+        }
+      });
+
+      xhr.addEventListener("load", async () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          // 3. Save release metadata to database
+          try {
+            const metaRes = await fetch("/api/apks", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                title: title.trim(),
+                version: version.trim(),
+                description,
+                filename: file.name,
+                storagePath,
+                size: file.size,
+              }),
+            });
+
+            setUploading(false);
+
+            if (metaRes.ok) {
+              const metaData = await metaRes.json();
+              const savedVersion = metaData?.apk?.version || version.trim();
+              toast.success(`Uploaded ${savedVersion} successfully`, {
+                description: "It's now the latest build on the homepage.",
+              });
+              resetForm();
+              refreshList();
+              router.refresh();
+            } else {
+              const errData = await metaRes.json().catch(() => ({}));
+              throw new Error(errData?.error || "Failed to save release metadata");
+            }
+          } catch (err: any) {
+            setUploading(false);
+            toast.error("Upload failed", {
+              description: err?.message || "Failed to save build details.",
+            });
+          }
+        } else {
+          setUploading(false);
+          toast.error("Upload failed", {
+            description: "Failed to upload file to storage.",
+          });
+        }
+      });
+
+      xhr.addEventListener("error", () => {
+        setUploading(false);
+        toast.error("Network error", {
+          description: "Couldn't reach the storage server. Please retry.",
+        });
+      });
+
+      xhr.addEventListener("abort", () => {
+        setUploading(false);
+        toast.info("Upload cancelled");
+      });
+
+      xhr.send(file);
+    } catch (err: any) {
       setUploading(false);
-      toast.info("Upload cancelled");
-    });
-
-    xhr.send(form);
+      toast.error("Upload failed", {
+        description: err?.message || "Please try again.",
+      });
+    }
   };
 
   const handleDelete = async (apk: Apk) => {

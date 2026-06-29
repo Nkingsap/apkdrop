@@ -143,7 +143,7 @@ export function PreviousBuildCard({
         </div>
         <div className="flex items-center gap-1.5">
           <Calendar className="h-3 w-3" />
-          <span title={formatUploadDate(apk.createdAt)}>
+          <span title={formatUploadDate(apk.createdAt)} suppressHydrationWarning>
             {timeAgo(apk.createdAt)}
           </span>
         </div>

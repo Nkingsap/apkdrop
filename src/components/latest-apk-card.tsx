@@ -3,19 +3,14 @@
 import * as React from "react";
 import {
   Download,
-  Copy,
-  Check,
   Calendar,
   HardDrive,
   FileArchive,
   Sparkles,
 } from "lucide-react";
-import { toast } from "sonner";
-
-import type { Apk } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import type { Apk } from "@/lib/types";
 import { formatFileSize, formatUploadDate, timeAgo } from "@/lib/format";
-import { ApkQrCode } from "@/components/apk-qr-code";
 import { ReleaseNotes } from "@/components/release-notes";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,34 +23,11 @@ interface LatestApkCardProps {
 /**
  * Hero card shown at the top of the homepage for the most recent build.
  *
- * Two-column layout on desktop:
- *   - left:  title, version, meta, release notes, download + copy actions
- *   - right: QR code so a phone can grab the build instantly
- *
- * Stacks vertically on mobile.
+ * Shows title, version, metadata, release notes, and download action.
  */
 export function LatestApkCard({ apk, className }: LatestApkCardProps) {
-  const [copied, setCopied] = React.useState(false);
-  const [origin, setOrigin] = React.useState("");
-
-  React.useEffect(() => {
-    if (typeof window !== "undefined") setOrigin(window.location.origin);
-  }, []);
-
-  // Universal, never-expiring download link (the route handles both backends).
+  // Universal, never-expiring download link (the route handles redirect).
   const downloadHref = `/api/apks/${apk.id}/download`;
-  const absoluteDownloadUrl = `${origin}${downloadHref}`;
-
-  const handleCopyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(absoluteDownloadUrl);
-      setCopied(true);
-      toast.success("Download link copied to clipboard");
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast.error("Couldn't copy the link");
-    }
-  };
 
   return (
     <section
@@ -64,15 +36,15 @@ export function LatestApkCard({ apk, className }: LatestApkCardProps) {
         className,
       )}
     >
-      {/* Subtle gradient accent in the corner — keeps it minimal, not flashy. */}
+      {/* Subtle gradient accent in the corner */}
       <div
         aria-hidden
         className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-gradient-to-br from-foreground/[0.04] to-transparent blur-2xl"
       />
 
       <div className="relative p-6 sm:p-8 lg:p-10">
-        <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:justify-between">
-          {/* Left: info + actions */}
+        <div className="flex flex-col gap-8">
+          {/* Info + actions */}
           <div className="min-w-0 flex-1">
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <Badge
@@ -106,7 +78,7 @@ export function LatestApkCard({ apk, className }: LatestApkCardProps) {
               </div>
               <div className="flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5" />
-                <span title={formatUploadDate(apk.createdAt)}>
+                <span title={formatUploadDate(apk.createdAt)} suppressHydrationWarning>
                   {timeAgo(apk.createdAt)}
                 </span>
               </div>
@@ -128,33 +100,7 @@ export function LatestApkCard({ apk, className }: LatestApkCardProps) {
                   Download APK
                 </a>
               </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                onClick={handleCopyLink}
-                className="h-11 px-5 text-sm font-medium"
-              >
-                {copied ? (
-                  <>
-                    <Check className="mr-2 h-4 w-4 text-emerald-500" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="mr-2 h-4 w-4" />
-                    Copy link
-                  </>
-                )}
-              </Button>
             </div>
-          </div>
-
-          {/* Right: QR code */}
-          <div className="flex shrink-0 flex-col items-center gap-3 lg:items-end">
-            <ApkQrCode apkId={apk.id} size={176} />
-            <p className="max-w-[200px] text-center text-xs text-muted-foreground lg:text-right">
-              Scan with your phone&apos;s camera to install directly.
-            </p>
           </div>
         </div>
       </div>

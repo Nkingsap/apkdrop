@@ -1,34 +1,29 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { storage, usingSupabase } from "@/lib/storage";
+import { getAllApks, createApk } from "@/lib/db";
+import { storage } from "@/lib/storage";
+import { rowToApk } from "@/lib/mappers";
 
 /**
  * GET /api/apks
- * Returns every APK, newest first. The first element is the "latest build"
- * rendered in the hero card on the homepage.
+ * Returns every APK, newest first.
  */
 export async function GET() {
   try {
-    const apks = await db.apk.findMany({
-      orderBy: { createdAt: "desc" },
-    });
+    const rows = await getAllApks();
 
-    // For Supabase we expose a fresh signed URL per file so the client can
-    // download directly. For the local backend the URL stays null and the
-    // client uses the streaming /download route instead.
-    const withUrls = await Promise.all(
-      apks.map(async (a) => {
+    const apks = await Promise.all(
+      rows.map(async (row) => {
         let downloadUrl: string | null = null;
         try {
-          downloadUrl = await storage.getDownloadUrl(a.storagePath);
+          downloadUrl = await storage.getDownloadUrl(row.storage_path);
         } catch {
           downloadUrl = null;
         }
-        return { ...a, downloadUrl };
+        return rowToApk(row, downloadUrl);
       }),
     );
 
-    return NextResponse.json({ apks: withUrls, supabase: usingSupabase });
+    return NextResponse.json({ apks });
   } catch (err) {
     console.error("[GET /api/apks] failed", err);
     return NextResponse.json(
@@ -40,71 +35,45 @@ export async function GET() {
 
 /**
  * POST /api/apks
- * Multipart form upload. Fields:
- *   - file:        the .apk file (required)
+ * Saves the metadata row for an APK already uploaded to Supabase Storage.
+ * Accepts a JSON body:
  *   - title:       human friendly title (required)
- *   - version:     version string, e.g. "v1.3.2" (required)
- *   - description: multi-line release notes (required)
- *
- * Returns the newly created APK record.
+ *   - version:     version string (required)
+ *   - description: multi-line release notes (optional)
+ *   - filename:    original filename (required)
+ *   - storagePath: storage key / path inside the bucket (required)
+ *   - size:        file size in bytes (required)
  */
 export async function POST(request: Request) {
-  let form: FormData;
   try {
-    form = await request.formData();
-  } catch {
-    return NextResponse.json(
-      { error: "Expected multipart/form-data" },
-      { status: 400 },
-    );
-  }
+    const { title, version, description, filename, storagePath, size } =
+      await request.json();
 
-  const file = form.get("file");
-  const title = (form.get("title") as string | null)?.trim();
-  const version = (form.get("version") as string | null)?.trim();
-  const description = (form.get("description") as string | null)?.trim() ?? "";
+    if (!title?.trim()) {
+      return NextResponse.json({ error: "Title is required" }, { status: 400 });
+    }
+    if (!version?.trim()) {
+      return NextResponse.json({ error: "Version is required" }, { status: 400 });
+    }
+    if (!filename || !storagePath || typeof size !== "number") {
+      return NextResponse.json(
+        { error: "Complete file details are required" },
+        { status: 400 },
+      );
+    }
 
-  if (!(file instanceof File)) {
-    return NextResponse.json({ error: "Missing APK file" }, { status: 400 });
-  }
-  if (!title) {
-    return NextResponse.json({ error: "Title is required" }, { status: 400 });
-  }
-  if (!version) {
-    return NextResponse.json({ error: "Version is required" }, { status: 400 });
-  }
-  if (!file.name.toLowerCase().endsWith(".apk")) {
-    return NextResponse.json(
-      { error: "Only .apk files are allowed" },
-      { status: 400 },
-    );
-  }
-
-  // Build a collision-resistant storage key. We prefix with a timestamp so the
-  // folder stays naturally ordered by upload time on the local backend.
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const stamp = Date.now();
-  const storagePath = `${stamp}-${safeName}`;
-
-  try {
-    // 1. Persist the file to the active storage backend.
-    const { size } = await storage.upload(file, storagePath);
-
-    // 2. Store the metadata row.
-    const apk = await db.apk.create({
-      data: {
-        title,
-        version,
-        description,
-        filename: file.name,
-        storagePath,
-        size,
-        mimeType: "application/vnd.android.package-archive",
-      },
+    // Store the metadata row.
+    const row = await createApk({
+      title: title.trim(),
+      version: version.trim(),
+      description: description?.trim() ?? "",
+      filename,
+      storage_path: storagePath,
+      size,
+      mime_type: "application/vnd.android.package-archive",
     });
 
-    // Attach a download URL for Supabase (null for local, client falls back
-    // to the streaming route).
+    // Attach a download URL.
     let downloadUrl: string | null = null;
     try {
       downloadUrl = await storage.getDownloadUrl(storagePath);
@@ -112,17 +81,14 @@ export async function POST(request: Request) {
       downloadUrl = null;
     }
 
-    return NextResponse.json({ apk: { ...apk, downloadUrl } }, { status: 201 });
-  } catch (err) {
-    console.error("[POST /api/apks] upload failed", err);
-    // Best-effort cleanup of the orphaned file if the DB write failed.
-    try {
-      await storage.remove(storagePath);
-    } catch {
-      /* noop */
-    }
     return NextResponse.json(
-      { error: "Upload failed. Please try again." },
+      { apk: rowToApk(row, downloadUrl) },
+      { status: 201 },
+    );
+  } catch (err) {
+    console.error("[POST /api/apks] metadata save failed", err);
+    return NextResponse.json(
+      { error: "Failed to save release metadata. Please try again." },
       { status: 500 },
     );
   }
