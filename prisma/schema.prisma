@@ -1,0 +1,48 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  // SQLite works locally / in the sandbox.
+  // For production on Vercel, point DATABASE_URL at a Supabase Postgres URL
+  // (or any other Postgres provider) — no code changes required.
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// A single APK release. The most recently uploaded record is treated as the
+/// "latest build" on the homepage; everything else is listed under "Previous Builds".
+model Apk {
+  /// Unique cuid identifier, also used in the download URL.
+  id        String   @id @default(cuid())
+
+  /// Human friendly title, e.g. "APKDrop Beta 5".
+  title     String
+
+  /// Semantic-ish version string, e.g. "v1.3.2".
+  version   String
+
+  /// Multi-line release notes / description.
+  description String
+
+  /// Original filename of the uploaded .apk file.
+  filename  String
+
+  /// Path / key used to locate the file inside the active storage backend
+  /// (local folder or Supabase bucket).
+  storagePath String
+
+  /// File size in bytes (kept in metadata so the UI never has to HEAD the file).
+  size      Int
+
+  /// MIME type, always "application/vnd.android.package-archive" for APKs.
+  mimeType  String   @default("application/vnd.android.package-archive")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([createdAt])
+}
